@@ -46,13 +46,19 @@ interface LandingLangCtx {
 
 const Ctx = createContext<LandingLangCtx | null>(null);
 
-function detectInitial(): LangCode {
-  if (typeof window === "undefined") return "ar";
-  const stored = window.localStorage.getItem(STORAGE_KEY);
-  if (stored && LANGS.includes(stored as LangCode)) return stored as LangCode;
-  const nav = window.navigator.language?.slice(0, 2).toLowerCase();
-  if (nav === "en" || nav === "ur" || nav === "ps") return nav as LangCode;
-  return "ar";
+const DEFAULT_LANG: LangCode = "ar";
+
+// Arabic is the default and fallback. Only a language the visitor picked
+// themselves (saved under STORAGE_KEY) overrides it — never the browser locale.
+export function detectInitial(): LangCode {
+  if (typeof window === "undefined") return DEFAULT_LANG;
+  try {
+    const stored = window.localStorage.getItem(STORAGE_KEY);
+    if (stored && LANGS.includes(stored as LangCode)) return stored as LangCode;
+  } catch {
+    /* ignore */
+  }
+  return DEFAULT_LANG;
 }
 
 function fontFor(lang: LangCode): string {
@@ -76,13 +82,19 @@ export function LandingLangProvider({ children }: { children: ReactNode }) {
   const dir = t.meta.dir;
   const fontClass = fontFor(lang);
 
-  // Persist + update <html> attributes so scroll containers inherit correctly.
+  // Update <html> attributes so scroll containers inherit correctly, and
+  // restore the Arabic/RTL default when leaving the landing page, since the
+  // app interior is Arabic-only.
   useEffect(() => {
     if (typeof document === "undefined") return;
-    document.documentElement.setAttribute("lang", t.meta.htmlLang);
-    document.documentElement.setAttribute("dir", dir);
-    window.localStorage.setItem(STORAGE_KEY, lang);
-  }, [lang, dir, t.meta.htmlLang]);
+    const root = document.documentElement;
+    root.setAttribute("lang", t.meta.htmlLang);
+    root.setAttribute("dir", dir);
+    return () => {
+      root.setAttribute("lang", ar.meta.htmlLang);
+      root.setAttribute("dir", ar.meta.dir);
+    };
+  }, [dir, t.meta.htmlLang]);
 
   // Read the "notice shown" flag once, so we can suppress repeat toasts across visits.
   useEffect(() => {
@@ -90,8 +102,14 @@ export function LandingLangProvider({ children }: { children: ReactNode }) {
     noticeShownRef.current = window.localStorage.getItem(NOTICE_KEY) === "1";
   }, []);
 
+  // Saved only when the visitor picks a language, so the default stays Arabic.
   const setLang = useCallback((l: LangCode) => {
     setLangState(l);
+    try {
+      window.localStorage.setItem(STORAGE_KEY, l);
+    } catch {
+      /* ignore */
+    }
   }, []);
 
   const notifyAppEntry = useCallback(() => {
